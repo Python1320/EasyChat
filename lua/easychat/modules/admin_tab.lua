@@ -150,11 +150,9 @@ if CLIENT then
 				end
 			end
 
-			if EC_HISTORY:GetBool() and EasyChat.ChatHistory.Available then
+			if EC_HISTORY:GetBool() and EasyChat.ChatHistory.Count("admin") > 0 then
 				EasyChat.ChatHistory.Replay("admin", self.RichText)
-				if EasyChat.ChatHistory.Count("admin") == 0 then
-					EasyChat.AddText(self.RichText, "Welcome to the admin chat!")
-				end
+				self.RichText:GotoTextEnd()
 			else
 				EasyChat.AddText(self.RichText, "Welcome to the admin chat!")
 			end

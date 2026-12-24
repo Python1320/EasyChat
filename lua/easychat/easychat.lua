@@ -1331,6 +1331,28 @@ if CLIENT then
 		return Color(bad_col.r, bad_col.g, bad_col.b, bad_col.a)
 	end
 
+	-- _Segments is what gets written to the chat history once the message is complete (see save_text)
+	local function record_segment(richtext, segment)
+		local segments = richtext._Segments
+		if not segments or segment.v == "" then return end
+
+		-- only the last of several consecutive color changes is visible
+		local last = segments[#segments]
+		if last and last.t == "c" and segment.t == "c" then
+			segments[#segments] = segment
+		else
+			segments[#segments + 1] = segment
+		end
+	end
+
+	local function insert_color(richtext, r, g, b, a)
+		if istable(r) then r, g, b, a = r.r, r.g, r.b, r.a end
+		a = isnumber(a) and a or 255
+
+		richtext:InsertColorChange(r, g, b, a)
+		record_segment(richtext, { t = "c", r = r, g = g, b = b, a = a })
+	end
+
 	local function append_text(richtext, text, display_text)
 		display_text = display_text or text
 
@@ -1340,9 +1362,7 @@ if CLIENT then
 			display_text = ec_markup.GetText(display_text)
 		end
 
-		if richtext.HistoryName and richtext._Segments then
-			table.insert(richtext._Segments, { t = "s", v = text })
-		end
+		record_segment(richtext, { t = "s", v = text })
 
 		richtext:AppendText(display_text)
 	end
@@ -1367,7 +1387,7 @@ if CLIENT then
 			local previous_color
 			if richtext.GetLastColorChange then
 				previous_color = richtext:GetLastColorChange()
-				richtext:InsertColorChange(LINK_COLOR)
+				insert_color(richtext, LINK_COLOR)
 			end
 
 			richtext:InsertClickableTextStart(url)
@@ -1375,7 +1395,7 @@ if CLIENT then
 			richtext:InsertClickableTextEnd()
 
 			if previous_color then
-				richtext:InsertColorChange(previous_color)
+				insert_color(richtext, previous_color)
 			end
 
 			-- recurse for possible other urls after this one
@@ -1388,7 +1408,7 @@ if CLIENT then
 		if not richtext._Segments or #richtext._Segments == 0 then return end
 
 		local name = richtext.HistoryName
-		if not EC_HISTORY_PM:GetBool() and is_pm_channel(name) then return end
+		if is_pm_channel(name) and not (EC_HISTORY:GetBool() and EC_HISTORY_PM:GetBool()) then return end
 
 		EasyChat.ChatHistory.Save(name, richtext._Segments)
 		richtext._Segments = {}
@@ -1458,7 +1478,7 @@ if CLIENT then
 			local standalone = not is_recursion and (text:Trim():gsub("^:%s*", "") == url)
 
 			local previous_color = EasyChat.GUI.RichText:GetLastColorChange()
-			EasyChat.GUI.RichText:InsertColorChange(LINK_COLOR)
+			insert_color(EasyChat.GUI.RichText, LINK_COLOR)
 
 			-- the chat.AddText override already resolved (and classified) every url before we got
 			-- here, so by now we know what this url turned out to be. the direct-image fallback is
@@ -1498,7 +1518,7 @@ if CLIENT then
 				EasyChat.GUI.RichText:AppendText(" ")
 			end
 
-			EasyChat.GUI.RichText:InsertColorChange(previous_color)
+			insert_color(EasyChat.GUI.RichText, previous_color)
 
 			table.insert(data, LINK_COLOR)
 			table.insert(data, url)
@@ -1550,7 +1570,7 @@ if CLIENT then
 		local tags_data = extract_tags_data(str, true)
 		for _, tag_data in ipairs(tags_data) do
 			if is_color(tag_data) then
-				EasyChat.GUI.RichText:InsertColorChange(tag_data.r, tag_data.g, tag_data.b, 255)
+				insert_color(EasyChat.GUI.RichText, tag_data.r, tag_data.g, tag_data.b, 255)
 				table.insert(data, tag_data)
 			elseif isstring(tag_data) then
 				append_text(EasyChat.GUI.RichText, tag_data)
@@ -1558,7 +1578,7 @@ if CLIENT then
 			end
 		end
 
-		EasyChat.GUI.RichText:InsertColorChange(255, 255, 255, 255)
+		insert_color(EasyChat.GUI.RichText, 255, 255, 255, 255)
 		table.insert(data, color_white)
 
 		if EC_HUD_CUSTOM:GetBool() then
@@ -1575,13 +1595,9 @@ if CLIENT then
 
 		if EasyChat.UseDermaSkin and r == 255 and g == 255 and b == 255 then
 			local new_col = EasyChat.GUI.RichText:GetSkin().text_normal
-			EasyChat.GUI.RichText:InsertColorChange(new_col.r, new_col.g, new_col.b, new_col.a)
+			insert_color(EasyChat.GUI.RichText, new_col.r, new_col.g, new_col.b, new_col.a)
 		else
-			EasyChat.GUI.RichText:InsertColorChange(r, g, b, a)
-		end
-
-		if EasyChat.GUI.RichText._Segments then
-			table.insert(EasyChat.GUI.RichText._Segments, { t = "c", r = r, g = g, b = b, a = a })
+			insert_color(EasyChat.GUI.RichText, r, g, b, a)
 		end
 
 		if EC_HUD_CUSTOM:GetBool() then
@@ -1608,26 +1624,20 @@ if CLIENT then
 		if richtext.HistoryName then
 			richtext._Segments = {}
 		end
-		local segs = richtext._Segments
-
-		local function icc(r, g, b, a)
-			richtext:InsertColorChange(r, g, b, a or 255)
-			if segs then table.insert(segs, { t = "c", r = r, g = g, b = b, a = a or 255 }) end
-		end
 
 		append_text(richtext, "\n")
 		if not EasyChat.UseDermaSkin then
-			icc(255, 255, 255, 255)
+			insert_color(richtext, 255, 255, 255, 255)
 		end
 
 		if EC_TIMESTAMPS:GetBool() then
-			icc(EasyChat.TimestampColor.r, EasyChat.TimestampColor.g, EasyChat.TimestampColor.b, EasyChat.TimestampColor.a)
+			insert_color(richtext, EasyChat.TimestampColor)
 			if EC_TIMESTAMPS_12:GetBool() then
 				append_text(richtext, os.date("%I:%M %p"))
 			else
 				append_text(richtext, os.date("%H:%M"))
 			end
-			icc(255, 255, 255, 255)
+			insert_color(richtext, 255, 255, 255, 255)
 			append_text(richtext, " - ")
 		end
 
@@ -1638,7 +1648,7 @@ if CLIENT then
 				append_text_url(richtext, arg)
 			elseif type(arg) == "Player" then
 				if not IsValid(arg) then
-					icc(UNKNOWN_COLOR.r, UNKNOWN_COLOR.g, UNKNOWN_COLOR.b)
+					insert_color(richtext, UNKNOWN_COLOR.r, UNKNOWN_COLOR.g, UNKNOWN_COLOR.b)
 					append_text(richtext, get_unknown_name(arg))
 				else
 					local ply_col = EC_PLAYER_COLOR:GetBool() and team.GetColor(arg:Team()) or color_white
@@ -1652,7 +1662,7 @@ if CLIENT then
 						ply_col = UNKNOWN_COLOR
 					end
 
-					icc(ply_col.r, ply_col.g, ply_col.b, 255)
+					insert_color(richtext, ply_col.r, ply_col.g, ply_col.b, 255)
 					if not arg:IsBot() then
 						richtext:InsertClickableTextStart(("ECPlayerActions: %s|%s")
 							:format(arg:SteamID(), empty_nick and "[NO NAME]" or nick))
@@ -1668,7 +1678,7 @@ if CLIENT then
 							local tags_data = extract_tags_data(arg:RichNick(), true)
 							for _, tag_data in ipairs(tags_data) do
 								if is_color(tag_data) then
-									icc(tag_data.r, tag_data.g, tag_data.b, 255)
+									insert_color(richtext, tag_data.r, tag_data.g, tag_data.b, 255)
 								elseif isstring(tag_data) then
 									append_text(richtext, tag_data)
 								end
@@ -1682,10 +1692,10 @@ if CLIENT then
 				end
 
 				if last_color_applied then
-					icc(last_color_applied.r, last_color_applied.g, last_color_applied.b, isnumber(last_color_applied.a) and last_color_applied.a or 255)
+					insert_color(richtext, last_color_applied.r, last_color_applied.g, last_color_applied.b, isnumber(last_color_applied.a) and last_color_applied.a or 255)
 				end
 			elseif is_color(arg) then
-				icc(arg.r, arg.g, arg.b, isnumber(arg.a) and arg.a or 255)
+				insert_color(richtext, arg.r, arg.g, arg.b, isnumber(arg.a) and arg.a or 255)
 				last_color_applied = arg
 			else
 				append_text(richtext, tostring(arg))
@@ -1725,18 +1735,10 @@ if CLIENT then
 		if EC_ENABLE:GetBool() then
 			local timestamp = EC_TIMESTAMPS_12:GetBool() and os.date("%I:%M %p") or os.date("%H:%M")
 			if EC_TIMESTAMPS:GetBool() then
-				local ric = EasyChat.GUI.RichText
-				ric:InsertColorChange(EasyChat.TimestampColor)
-				if ric._Segments then
-					local c = EasyChat.TimestampColor
-					table.insert(ric._Segments, { t = "c", r = c.r, g = c.g, b = c.b, a = c.a or 255 })
-				end
-				append_text(ric, timestamp)
-				ric:InsertColorChange(255, 255, 255, 255)
-				if ric._Segments then
-					table.insert(ric._Segments, { t = "c", r = 255, g = 255, b = 255, a = 255 })
-				end
-				append_text(ric, " - ")
+				insert_color(EasyChat.GUI.RichText, EasyChat.TimestampColor)
+				append_text(EasyChat.GUI.RichText, timestamp)
+				insert_color(EasyChat.GUI.RichText, 255, 255, 255, 255)
+				append_text(EasyChat.GUI.RichText, " - ")
 			end
 
 			if EC_HUD_TIMESTAMPS:GetBool() then
@@ -1987,7 +1989,7 @@ if CLIENT then
 			local data = {}
 
 			-- dont forget to reset color to white by default
-			EasyChat.GUI.RichText:InsertColorChange(255, 255, 255, 255)
+			insert_color(EasyChat.GUI.RichText, 255, 255, 255, 255)
 			table.insert(data, color_white)
 
 			if not IsValid(ply) then
@@ -2007,7 +2009,7 @@ if CLIENT then
 					local tags_data = extract_tags_data(usergroup_prefix.Tag)
 					for _, tag_data in ipairs(tags_data) do
 						if is_color(tag_data) then
-							EasyChat.GUI.RichText:InsertColorChange(tag_data.r, tag_data.g, tag_data.b, 255)
+							insert_color(EasyChat.GUI.RichText, tag_data.r, tag_data.g, tag_data.b, 255)
 							table.insert(data, tag_data)
 						elseif isstring(tag_data) then
 							append_text(EasyChat.GUI.RichText, tag_data)
@@ -2054,7 +2056,7 @@ if CLIENT then
 				local tags_data = extract_tags_data(ply_title)
 				for _, tag_data in ipairs(tags_data) do
 					if is_color(tag_data) then
-						EasyChat.GUI.RichText:InsertColorChange(tag_data.r, tag_data.g, tag_data.b, 255)
+						insert_color(EasyChat.GUI.RichText, tag_data.r, tag_data.g, tag_data.b, 255)
 						table.insert(data, tag_data)
 					elseif isstring(tag_data) then
 						append_text(EasyChat.GUI.RichText, tag_data)
@@ -2394,7 +2396,7 @@ if CLIENT then
 			end
 
 			global_tab.RichText.HistoryName = "global"
-			if EC_HISTORY:GetBool() and EasyChat.ChatHistory.Available then
+			if EC_HISTORY:GetBool() then
 				EasyChat.ChatHistory.Replay("global", global_tab.RichText)
 			end
 
