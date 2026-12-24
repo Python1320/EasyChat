@@ -726,7 +726,7 @@ local function create_default_settings()
 		setting_clear_history.DoClick = function()
 			local files, _ = file.Find("easychat/history/*_history.txt", "DATA")
 			for _, f in pairs(files) do
-				file.Delete("easychat/" .. f)
+				file.Delete("easychat/history/" .. f)
 			end
 
 			EasyChat.Reload()

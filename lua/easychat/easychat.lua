@@ -1576,6 +1576,7 @@ if CLIENT then
 	end
 
 	local HISTORY_DIRECTORY = "easychat/history"
+	local HISTORY_MAX_SIZE = 10000
 	function EasyChat.SaveToHistory(name, content)
 		if not name or not content then return end
 		if EasyChat.IsStringEmpty(content) then return end
@@ -1586,21 +1587,15 @@ if CLIENT then
 
 		local file_name = ("%s/%s_history.txt"):format(HISTORY_DIRECTORY, name:lower())
 
-		local pre_content
-		local read_file = file.Open(file_name, "r", "DATA")
-		if read_file then
-			pre_content = read_file:Size() >= 10000
-				and "...\n" .. (read_file:Read(10000 - #content) or "")
-				or read_file:Read(10000)
-			read_file:Close()
+		local history = (file.Read(file_name, "DATA") or "") .. content
+		if #history > HISTORY_MAX_SIZE then
+			-- drop the oldest lines, cutting on a line break so we never split a character
+			history = history:sub(-HISTORY_MAX_SIZE)
+			local line_break = history:find("\n", 1, true)
+			history = "..." .. (line_break and history:sub(line_break) or "\n" .. history)
 		end
 
-		local write_file = file.Open(file_name, "w", "DATA")
-		if not write_file then return end
-
-		write_file:Write(pre_content and pre_content .. content or content)
-		write_file:Flush()
-		write_file:Close()
+		file.Write(file_name, history)
 	end
 
 	function EasyChat.ReadFromHistory(name)
@@ -1609,15 +1604,7 @@ if CLIENT then
 		local file_name = ("%s/%s_history.txt"):format(HISTORY_DIRECTORY, name:lower())
 		if not file.Exists(file_name, "DATA") then return "" end
 
-		local history_file = file.Open(file_name, "r", "DATA")
-
-		-- another process is using the file, return an empty string
-		if not history_file then return "" end
-
-		local contents = history_file:Read(10000)
-		history_file:Close()
-
-		return contents or ""
+		return file.Read(file_name, "DATA") or ""
 	end
 
 	local function is_valid_richtext(richtext)
